@@ -1,36 +1,26 @@
 """Main module for the Particle Swarm Optimisation algorithm."""
 
+import json
 import logging
 import os
+import time
 from collections import namedtuple
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pytorch_lightning as pl
 import torch
 from torch import Tensor
 
-from alphaswarm.acqf.acqf import (
-    acqf_manager,
-    alpha_pso,
-    canonical_pso,
-    exploitative_BO,
-    qNEHVI,
-    sobol,
-)
+from alphaswarm.acqf.registry import acqf_manager, algos_mapping
 from alphaswarm.configs import PSOBenchmarkConfig, PSOExperimentConfig
 from alphaswarm.models import gp
 from alphaswarm.objective_functions import MultiObjective, SingleObjective
 from alphaswarm.swarms import Swarm
 from alphaswarm.utils.tensor_types import Float, typecheck
 from alphaswarm.utils.utils import normalise_features
-
-algos_mapping = {
-    "canonical-pso": canonical_pso,
-    "alpha-pso": alpha_pso,
-    "qnehvi": qNEHVI,
-    "sobol": sobol,
-    "exploitative-bo": exploitative_BO,
-}
 
 tkwargs = {
     "dtype": torch.double,
@@ -52,8 +42,15 @@ class PSO:
         self.X_norm = normalise_features(self.X_features)  # normalise features
 
         self.dim = self.X_norm.shape[1]  # number of features
-        self.algo = algos_mapping[config.algo.lower()]  # algorithm to update the swarm
-        self.pso_params = config.pso_params  # parameters for the swarm algorithm
+        algo_name = config.algo.lower()
+        self.algo = algos_mapping[algo_name]  # algorithm to update the swarm
+        requires_pso_params = algo_name in {"canonical-pso", "alpha-pso"}
+        raw_pso_params = config.pso_params or {}
+        self.pso_params = (
+            namedtuple("PSOParams", raw_pso_params.keys())(**raw_pso_params)
+            if requires_pso_params
+            else None
+        )
 
         if isinstance(config, PSOBenchmarkConfig):
             self.log.info("Initialising benchmark experiment")
@@ -80,6 +77,7 @@ class PSO:
         self.swarm.init_particles()  # initialise particles
         self.log.info(f"Swarm initialised with {config.n_particles} particles")
         self.log.info(f"Initial positions set with {config.init_method}")
+        self.log.info(f"Optimisation algorithm: {algo_name}")
 
     def _init_benchmark_params(self) -> None:
         """Initialise the parameters for the benchmark experiments."""
@@ -97,17 +95,44 @@ class PSO:
         )  # parameters of the objective function
 
         # Objective function
-        single_obj = SingleObjective(self.X_norm, self.y_target)
-        multi_obj = MultiObjective(
-            self.X_norm, self.y_target, noise=self.obj_func_params["noise"]
-        )
-        self.obj_func_params.pop("noise")
+        noise = self.obj_func_params.pop("noise", 0.0)
 
-        obj_func_mapping = {
-            "single": single_obj.single_objective,
-            "weighted_sum": multi_obj.weighted_sum,
-        }
-        self.objective_function = obj_func_mapping[self.config.objective_function]
+        obj_func_mapping: dict[str, Callable[..., Any]] = {}
+
+        y_target = self.y_target
+        if y_target.ndim == 2 and y_target.shape[1] == 1:  # noqa: PLR2004
+            y_single = y_target.squeeze(1)
+        elif y_target.ndim == 1:
+            y_single = y_target
+        else:
+            y_single = None
+
+        if y_single is not None:
+            single_obj = SingleObjective(self.X_norm, y_single, noise=noise)
+            obj_func_mapping["single"] = single_obj.single_objective
+        elif self.config.objective_function == "single":
+            raise ValueError(
+                "Objective function 'single' requires exactly one objective column."
+            )
+
+        if y_target.ndim == 2:  # noqa: PLR2004
+            multi_obj = MultiObjective(self.X_norm, y_target, noise=noise)
+            obj_func_mapping["weighted_sum"] = multi_obj.weighted_sum
+        elif self.config.objective_function != "single":
+            raise ValueError(
+                "Multi-objective functions require at least two objective columns."
+            )
+
+        if self.config.objective_function == "single":
+            self.obj_func_params = {}
+
+        try:
+            self.objective_function = obj_func_mapping[self.config.objective_function]
+        except KeyError as exc:
+            raise ValueError(
+                f"Objective function '{self.config.objective_function}' is not "
+                "supported for the provided configuration."
+            ) from exc
 
     def _init_suggest(self) -> None:
         """Initial setup for the suggest method."""
@@ -131,8 +156,8 @@ class PSO:
             self.log.info(f"Created folder {self.config.experimental_data_path}")
 
     def suggest(self) -> None:
-        """Suggest the next experiments to run)."""
-        self._init_suggest()  # inital setup for the suggest method
+        """Suggest the next experiments to run."""
+        self._init_suggest()  # initial setup for the suggest method
 
         self.log.info("Starting the optimisation process")
         self.log.info(f"Chemical space size: {self.X_norm.shape[0]}")
@@ -172,7 +197,7 @@ class PSO:
         df.to_csv(file_path, index=False)
         self.log.info(f"Initial {len(df)} suggestions -> {file_path}")
 
-    # 2) gather & validate training files
+    # 2. gather & validate training files
     def _collect_training_files(self) -> list[str]:
         """Collect and validate the experimental training files."""
         training_files: list[str] = []
@@ -194,7 +219,9 @@ class PSO:
         dfs = [pd.read_csv(f) for f in files]
 
         drop_cols = (
-            ["rxn_id"] + self.config.objective_columns + self.config.exclude_columns
+            ["rxn_id"]
+            + self.config.objective_columns
+            + (self.config.exclude_columns or [])
         )
         Xs_train = [
             Tensor(df.drop(columns=drop_cols).values).to(**tkwargs) for df in dfs
@@ -206,7 +233,7 @@ class PSO:
         for i, X in enumerate(Xs_train):
             if X.shape[0] != self.config.n_particles:
                 self.log.critical(
-                    f"Iteration {i+1}: expected {self.config.n_particles} "
+                    f"Iteration {i + 1}: expected {self.config.n_particles} "
                     f"rows, got {X.shape[0]}"
                 )
                 raise ValueError("Mismatch between swarm size and training rows.")
@@ -246,18 +273,18 @@ class PSO:
     ) -> None:
         """Iteratively optimise the swarm based on experimental results."""
         for k in range(1, self.config.iteration_number + 1):
-            self.swarm = acqf_manager(
-                self.algo,
-                swarm=self.swarm,
-                pso_params=namedtuple("PSOParams", self.pso_params.keys())(
-                    **self.pso_params
-                ),
-                gps=gps,
-                X_train=X_train,
-                y_train=y_train,
-                seed=self.config.seed,
-                iteration=k,
-            )
+            algo_kwargs = {
+                "swarm": self.swarm,
+                "gps": gps,
+                "X_train": X_train,
+                "y_train": y_train,
+                "seed": self.config.seed,
+                "iteration": k,
+            }
+            if self.pso_params is not None:
+                algo_kwargs["pso_params"] = self.pso_params
+
+            self.swarm = acqf_manager(self.algo, **algo_kwargs)
             self.swarm.update_idx_explored()
 
             # break when we have generated the last plate’s suggestions
@@ -272,7 +299,9 @@ class PSO:
             )
             gps, _ = gp.get_trained_gp(X_train, y_train, model_config=self.gp_config)
 
-    def _update_from_experiment(self, k: int, X_i: Float["n m"], y_i: Float["n #obj"]) -> None:
+    def _update_from_experiment(
+        self, k: int, _X_i: Float["n m"], y_i: Float["n #obj"]
+    ) -> None:
         """Update the swarm state with experimental results from plate k."""
         scores = y_i.sum(dim=1)
         self.swarm.scores.append(scores)
@@ -331,18 +360,18 @@ class PSO:
         # Main loop
         for k in range(1, self.n_iter):
             # Move the swarm
-            self.swarm = acqf_manager(
-                self.algo,
-                swarm=self.swarm,
-                pso_params=namedtuple("PSOParams", self.pso_params.keys())(
-                    **self.pso_params
-                ),
-                gps=gps,
-                X_train=X_train,
-                y_train=y_train,
-                seed=self.config.seed,
-                iteration=k,
-            )
+            algo_kwargs = {
+                "swarm": self.swarm,
+                "gps": gps,
+                "X_train": X_train,
+                "y_train": y_train,
+                "seed": self.config.seed,
+                "iteration": k,
+            }
+            if self.pso_params is not None:
+                algo_kwargs["pso_params"] = self.pso_params
+
+            self.swarm = acqf_manager(self.algo, **algo_kwargs)
             self.swarm.update_idx_explored()
             # Update the scores of the swarm
             self.update_swarm_scores()
@@ -357,7 +386,75 @@ class PSO:
 
             gps, _ = gp.get_trained_gp(X_train, y_train, model_config=self.gp_config)
 
+        self._save_benchmark_results()
         self.log.info("Optimisation done!")
+
+    def _save_benchmark_results(self) -> None:
+        """Persist benchmark results (scores, positions, summary) to disk.
+
+        Writes the following files into
+        ``<results_path>/<algo>_seed<seed>_<timestamp>/``:
+
+        - ``scores.csv`` – long-format aggregated score per (iteration, particle)
+        - ``raw_scores.csv`` – per-objective raw score per (iteration, particle)
+        - ``global_best.csv`` – best score seen at each iteration
+        - ``final_positions.csv`` – final normalised particle positions
+        - ``summary.json`` – metadata (algo, seed, n_iter, n_particles, best, ...)
+        """
+        if not isinstance(self.config, PSOBenchmarkConfig):
+            return  # suggest() already writes its own CSVs per plate
+
+        timestamp = time.strftime("%Y%m%d-%H%M%S")
+        run_name = f"{self.config.algo}_seed{self.config.seed}_{timestamp}"
+        run_dir = Path(self.config.results_path) / run_name
+        run_dir.mkdir(parents=True, exist_ok=True)
+
+        scores_rows: list[dict[str, Any]] = []
+        for k, scores in enumerate(self.swarm.scores):
+            for p_idx, s in enumerate(scores.detach().cpu().tolist()):
+                scores_rows.append({"iteration": k, "particle": p_idx, "score": s})
+        pd.DataFrame(scores_rows).to_csv(run_dir / "scores.csv", index=False)
+
+        raw_rows: list[dict[str, Any]] = []
+        for k, raw in enumerate(self.swarm.raw_scores):
+            raw_cpu = raw.detach().cpu()
+            for p_idx in range(raw_cpu.shape[0]):
+                row: dict[str, Any] = {"iteration": k, "particle": p_idx}
+                for j, y_name in enumerate(self.config.y_columns):
+                    row[y_name] = raw_cpu[p_idx, j].item()
+                raw_rows.append(row)
+        pd.DataFrame(raw_rows).to_csv(run_dir / "raw_scores.csv", index=False)
+
+        global_best_rows = [
+            {"iteration": k, "best_score": float(scores.max().item())}
+            for k, scores in enumerate(self.swarm.scores)
+        ]
+        pd.DataFrame(global_best_rows).to_csv(run_dir / "global_best.csv", index=False)
+
+        final_positions = self.swarm.positions.detach().cpu().numpy()
+        pos_cols = [f"f{i}" for i in range(final_positions.shape[1])]
+        pd.DataFrame(final_positions, columns=pos_cols).to_csv(
+            run_dir / "final_positions.csv", index=False
+        )
+
+        summary: dict[str, Any] = {
+            "algo": self.config.algo,
+            "seed": self.config.seed,
+            "n_iter": self.config.n_iter,
+            "n_particles": self.config.n_particles,
+            "init_method": self.config.init_method,
+            "objective_function": self.config.objective_function,
+            "y_columns": self.config.y_columns,
+            "global_best": float(self.swarm.global_best),
+            "global_best_position": self.swarm.global_best_position.detach()
+            .cpu()
+            .tolist(),
+            "timestamp": timestamp,
+        }
+        with open(run_dir / "summary.json", "w", encoding="utf-8") as f:
+            json.dump(summary, f, indent=2)
+
+        self.log.info(f"Benchmark results saved to {run_dir.resolve()}")
 
     def update_swarm_scores(self) -> None:
         """Update the scores of the swarm particles."""

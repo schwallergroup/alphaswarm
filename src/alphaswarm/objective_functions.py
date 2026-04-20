@@ -9,7 +9,12 @@ from alphaswarm.utils.tensor_types import Float, Int
 class SingleObjective:
     """Single objective function."""
 
-    def __init__(self, X_norm: Float["n m"], y_target: Float["n"], noise=0.0):
+    def __init__(
+        self,
+        X_norm: Float["n_features n_dim"],
+        y_target: Float["n_features"],
+        noise=0.0,
+    ):
         """Initialise the objective space.
 
         It is assumed that the inputs observations are already clamped to the grid.
@@ -22,10 +27,7 @@ class SingleObjective:
 
     def get_indices(self, x: Float["n m"]) -> Int["n"]:
         """Return the indices of the given input."""
-        indices = (
-            (self.X_norm == x.unsqueeze(1)).all(dim=2).nonzero(as_tuple=False)[:, 1]
-        )
-        return indices
+        return (self.X_norm == x.unsqueeze(1)).all(dim=2).nonzero(as_tuple=False)[:, 1]
 
     def target(self, x: Float["n m"]) -> Float["n"]:
         """Return the target values for the given input."""
@@ -60,10 +62,7 @@ class MultiObjective:
 
     def get_indices(self, x: Float["n m"]) -> Int["n"]:
         """Return the indices of the given input."""
-        indices = (
-            (self.X_norm == x.unsqueeze(1)).all(dim=2).nonzero(as_tuple=False)[:, 1]
-        )
-        return indices
+        return (self.X_norm == x.unsqueeze(1)).all(dim=2).nonzero(as_tuple=False)[:, 1]
 
     def target(self, x: Float["n_obs dim"]) -> Float["n_obs n_obj"]:
         """Return the target values for the given input."""

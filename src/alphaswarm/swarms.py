@@ -55,22 +55,26 @@ class Particle:
             + f"velocity={self.velocity}, pbest={self.pbest})"
         )
 
+    @typecheck
     @property
     def position(self) -> Float["{self.dim}"]:
         """Return the position of the particle."""
         return self._position
 
+    @typecheck
     @position.setter
     def position(self, value: Float["{self.dim}"]) -> None:
         """Set the position of the particle."""
         check_tensor(value, input_shape=(1, self.dim), input_dim=1, name="position")
         self._position = value
 
+    @typecheck
     @property
     def velocity(self) -> Float["{self.dim}"]:
         """Return the velocity of the particle."""
         return self._velocity
 
+    @typecheck
     @velocity.setter
     def velocity(self, value: Float["{self.dim}"]) -> None:
         """Set the velocity of the particle."""
@@ -103,7 +107,6 @@ class Swarm:
         self.verbose = verbose
 
         self.particles: Particles = []
-        self.log_particles: list[Particles] = []  # log particles
         self.scores: list[Float["{self.n_particles}"]] = []  # scores for PSO
         self.raw_scores: list[Float["{self.n_particles} #obj"]] = []  # raw scores
         self.idx_explored: IdxExplored = []
@@ -142,19 +145,16 @@ class Swarm:
             particle.position = get_closest_unknown_features(
                 particle.position.unsqueeze(0).to(**tkwargs), self.X_norm, known_indices
             ).squeeze(0)
-            known_indices.update(
-                set(
-                    [
-                        (self.X_norm == particle.position)
-                        .all(axis=1)
-                        .nonzero(as_tuple=False)
-                        .item()
-                    ]
-                )
+            known_indices.add(
+                (self.X_norm == particle.position)
+                .all(axis=1)
+                .nonzero(as_tuple=False)
+                .item()
             )
             particle.pbest = particle.position
         self.update_idx_explored()
 
+    @typecheck
     @property
     def positions(self) -> Float["{self.n_particles} {self.dim}"]:
         """Return the positions of the particles."""

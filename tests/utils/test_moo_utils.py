@@ -1,5 +1,7 @@
 import unittest
 
+from torch import Tensor
+
 from alphaswarm.utils.moo_utils import (
     get_pareto_points,
     hypervolume,
@@ -10,7 +12,6 @@ from alphaswarm.utils.moo_utils import (
     igd_plus_distance_maximisation,
     log_hypervolume_regret,
 )
-from torch import Tensor
 
 
 class TestMooUtils(unittest.TestCase):
@@ -52,7 +53,9 @@ class TestMooUtils(unittest.TestCase):
         pf = Tensor([[2.1, 4.2], [5.3, 1.3]])
         points = Tensor([[0.2, 0.3], [1.1, 2.2], [2.3, 0.3]])
         igd_score = igd(pf_true=pf, pf_approx=points)
-        self.assertAlmostEqual(igd_score, 5.545, places=2)
+        # For each true point, take the Euclidean distance to its nearest
+        # approx point and average: mean(sqrt(5), sqrt(10)) ≈ 2.699.
+        self.assertAlmostEqual(igd_score, 2.699, places=3)
 
     def test_igd_plus_distance_maximisation(self):
         pf = Tensor([[2.1, 4.2], [5.3, 1.3]])

@@ -4,8 +4,6 @@ from collections import namedtuple
 
 import gpytorch
 import torch
-from alphaswarm.configs import ModelConfig
-from alphaswarm.utils.tensor_types import Float, typecheck
 from botorch.models import SingleTaskGP
 from botorch.models.model_list_gp_regression import ModelListGP
 from botorch.utils.transforms import standardize
@@ -16,6 +14,9 @@ from gpytorch.mlls import ExactMarginalLogLikelihood
 from gpytorch.priors import GammaPrior
 from sklearn.preprocessing import StandardScaler
 from torch import Tensor
+
+from alphaswarm.configs import ModelConfig
+from alphaswarm.utils.tensor_types import Float, typecheck
 
 tkwargs = {
     "dtype": torch.double,
