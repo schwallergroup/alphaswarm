@@ -5,8 +5,9 @@ Test cases for the objective functions
 import unittest
 
 import torch
-from alphaswarm.objective_functions import MultiObjective, SingleObjective
 from torch import Tensor
+
+from alphaswarm.objective_functions import MultiObjective, SingleObjective
 
 
 class TestSingleObjective(unittest.TestCase):

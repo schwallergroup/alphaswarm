@@ -4,8 +4,6 @@ import gc
 import warnings
 
 import torch
-from alphaswarm.utils.tensor_types import Float
-from alphaswarm.utils.utils import create_lookup_dict
 from botorch.acquisition.logei import qLogNoisyExpectedImprovement
 from botorch.acquisition.multi_objective.logei import (
     qLogNoisyExpectedHypervolumeImprovement,
@@ -17,6 +15,10 @@ from botorch.sampling.base import MCSampler
 from botorch.utils.multi_objective.scalarization import get_chebyshev_scalarization
 from botorch.utils.sampling import sample_simplex
 from rich.progress import MofNCompleteColumn, Progress, SpinnerColumn, TimeElapsedColumn
+from torch import Tensor
+
+from alphaswarm.utils.tensor_types import Float
+from alphaswarm.utils.utils import create_lookup_dict
 
 tkwargs = {
     "dtype": torch.double,
@@ -119,7 +121,7 @@ def _get_next_candidate_and_index(
             evaluation_matrix,
             max_batch_eval,
         )
-    elif acqf == "qNEHVI":
+    if acqf == "qNEHVI":
         return setup_qnehvi_and_optimise(
             model,
             sampler,
@@ -129,8 +131,7 @@ def _get_next_candidate_and_index(
             evaluation_matrix,
             max_batch_eval,
         )
-    else:
-        raise ValueError(f"Unsupported acquisition function type: {acqf}")
+    raise ValueError(f"Unsupported acquisition function type: {acqf}")
 
 
 def setup_qnehvi_and_optimise(
@@ -161,7 +162,7 @@ def setup_qnehvi_and_optimise(
         The single best candidate point from the evaluation matrix as
         determined by optimising the acquisition function.
     """
-    ref_point, ref_index = torch.min(
+    ref_point, _ = torch.min(
         train_Y_std, axis=0
     )  # ref point taken to be current nadir point.
 
@@ -175,7 +176,7 @@ def setup_qnehvi_and_optimise(
         X_pending=X_next,
     )
 
-    candidate, acq_value = optimize_acqf_discrete(
+    candidate, _ = optimize_acqf_discrete(
         acq_function=acq_func,
         choices=evaluation_matrix,
         max_batch_size=max_batch_eval,
@@ -245,7 +246,7 @@ def setup_qnparego_and_optimize(
     return candidate, best_index
 
 
-def get_index_from_lookup(X: Float["n m"], X_lookup: Float["n m"]) -> list[int]:
+def get_index_from_lookup(X: Tensor, X_lookup: Tensor) -> list[int]:
     """Finds the index (or indices) of elements in `X` within `X_lookup`.
 
     Args:

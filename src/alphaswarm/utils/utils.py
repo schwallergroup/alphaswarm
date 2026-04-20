@@ -1,11 +1,12 @@
 """Utils functions for the PSO algorithm."""
 
 import torch
-from alphaswarm.utils.tensor_types import Float, typecheck
 from scipy.stats.qmc import Halton, LatinHypercube
 from sklearn.preprocessing import MinMaxScaler
 from torch import Tensor
 from torch.quasirandom import SobolEngine
+
+from alphaswarm.utils.tensor_types import Float, typecheck
 
 
 @typecheck
@@ -17,16 +18,16 @@ def normalise_features[T: Float["n m"]](X_features: T) -> T:
 
 
 @typecheck
-def get_closest_features[T: Float["n m"]](x: T, feature_space: T) -> T:
+def get_closest_features(x: Float["b p"], feature_space: Float["c m"]) -> Float["b m"]:
     """Get the closest feature in the grid."""
     indices = torch.cdist(x, feature_space).argmin(dim=1)
     return feature_space[indices]
 
 
 @typecheck
-def get_closest_unknown_features[T: Float["n m"]](
-    x: T, feature_space: T, known_indices: set[int]
-) -> T:
+def get_closest_unknown_features(
+    x: Float["n m"], feature_space: Float["p m"], known_indices: set[int]
+) -> Float["n m"]:
     """Get the closest feature in the grid from the unknown features."""
     distances = torch.cdist(x, feature_space)
     closest_idx = torch.argsort(distances, axis=1)
@@ -42,12 +43,14 @@ def get_closest_unknown_features[T: Float["n m"]](
 
 def get_unique_indices(indices: list[list[int]]) -> set[int]:
     """Get the unique indices from a list of indices."""
-    return set([item for sublist in indices for item in sublist])
+    return {item for sublist in indices for item in sublist}
 
 
 @typecheck
 def update_known_indices(
-    known_indices: set, position: Float[""], X_norm: Float["n m"]
+    known_indices: set,
+    position: Float["n_features"],
+    X_norm: Float["space_size n_features"],
 ) -> None:
     """Update the set of known indices with the index of the given position.
 
@@ -62,34 +65,40 @@ def update_known_indices(
 
 @typecheck
 def check_tensor(
-    tensor: Float["n m"], input_shape: tuple[int, int | None], input_dim: int, name: str
+    tensor: Float["*shape"],
+    input_shape: tuple[int, int | None],
+    input_dim: int,
+    name: str,
 ) -> None:
     """Check if the Tensor is a 1D Tensor with the correct dimensions."""
-    shape = tensor.shape
-    if shape[0] != input_shape[1]:
-        raise ValueError(f"{name.title()} must have a length of {input_dim}.")
+    expected_length = input_shape[1]
+    if tensor.shape[0] != expected_length:
+        raise ValueError(f"{name.title()} must have a length of {expected_length}.")
     if tensor.ndim != input_dim:
-        raise ValueError(f"{name.title()} must be a 1D Tensor.")
+        raise ValueError(f"{name.title()} must be a {input_dim}D Tensor.")
 
 
+@typecheck
 def random_initialisation(dim: int, n_particles: int) -> Float["{n_particles} {dim}"]:
     """Random initialisation of particle positions in a unit hypercube."""
     return torch.rand((n_particles, dim))
 
 
+@typecheck
 def sobol_sequence(dim: int, n_particles: int) -> Float["{n_particles} {dim}"]:
     """Sobol initialisation of particle positions in a unit hypercube."""
     sobol_sampler = SobolEngine(dimension=dim, scramble=True)
-    sobol_grid = sobol_sampler.draw(n_particles).double()  # convert to float64
-    return sobol_grid
+    return sobol_sampler.draw(n_particles).double()
 
 
+@typecheck
 def latin_hypercube(dim: int, n_particles: int) -> Float["{n_particles} {dim}"]:
     """Latin Hypercube initialisation of particle positions in a unit hypercube."""
     sampler = LatinHypercube(d=dim, scramble=True)
     return Tensor(sampler.random(n=n_particles)).double()
 
 
+@typecheck
 def halton(dim: int, n_particles: int) -> Float["{n_particles} {dim}"]:
     """Halton initialisation of particle positions in a unit hypercube."""
     sampler = Halton(d=dim, scramble=True)

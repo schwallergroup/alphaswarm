@@ -3,10 +3,11 @@
 from math import log
 
 import torch
-from alphaswarm.utils.tensor_types import Float, typecheck
 from botorch.utils.multi_objective import is_non_dominated
 from botorch.utils.multi_objective.box_decompositions import NondominatedPartitioning
 from torch import Tensor
+
+from alphaswarm.utils.tensor_types import Float, typecheck
 
 
 @typecheck
@@ -109,12 +110,10 @@ def igd(pf_true: Float["n n_obj"], pf_approx: Float["m n_obj"]) -> float:
     Returns:
         The calculated IGD.
     """
-    distances = Tensor(
-        [torch.min(torch.norm(pf_true - approx_point)) for approx_point in pf_approx]
-    )
-    igd = distances.mean().item()
-
-    return igd
+    # Pairwise Euclidean distances [n, m], then the nearest approx point for
+    # each true point, averaged over the true front.
+    distances = torch.cdist(pf_true, pf_approx)
+    return distances.min(dim=1).values.mean().item()
 
 
 @typecheck

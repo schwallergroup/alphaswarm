@@ -1,7 +1,8 @@
 import unittest
 
-from alphaswarm.swarms import Particle, Swarm
 from torch import Tensor
+
+from alphaswarm.swarms import Particle, Swarm
 
 
 class TestParticle(unittest.TestCase):
@@ -28,7 +29,7 @@ class TestSwarm(unittest.TestCase):
         self.assertEqual(swarm.dim, dim)
         self.assertEqual(len(swarm), n_particles)
         self.assertEqual(swarm.init_method, init_method)
-        self.assertTrue(set(swarm.idx_explored[0]).issubset(set([0, 1, 2])))
+        self.assertTrue(set(swarm.idx_explored[0]).issubset({0, 1, 2}))
 
 
 if __name__ == "__main__":

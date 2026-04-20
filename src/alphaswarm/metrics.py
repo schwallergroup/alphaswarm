@@ -26,7 +26,7 @@ class Metrics:
     def __init__(
         self, swarm: Swarm, X_norm: Float["n m"], y_raw_target: Float["n q"]
     ) -> None:
-        """Initialisation of the metrcis from a final swarm."""
+        """Initialisation of the metrics from a final swarm."""
         self.swarm = swarm
         self.X_norm = X_norm
         self.y_raw_target = y_raw_target
@@ -54,9 +54,9 @@ class Metrics:
 
     def get_score_of_iter(self, iteration: int) -> Scores:
         """Get the scores of the swarm at a given iteration."""
-        assert iteration < len(
-            self.swarm.scores
-        ), f"Iteration should be less than {len(self.swarm.scores)}"
+        assert iteration < len(self.swarm.scores), (
+            f"Iteration should be less than {len(self.swarm.scores)}"
+        )
         return self.swarm.scores[iteration]
 
     def get_hypervolume(self) -> Scores:
@@ -71,9 +71,9 @@ class Metrics:
 
     def get_hypervolume_of_iter(self, iteration: int) -> float:
         """Compute the hypervolume of the swarm at a given iteration."""
-        assert iteration < len(
-            self.swarm.raw_scores
-        ), f"iter should be less than {len(self.swarm.raw_scores)}"
+        assert iteration < len(self.swarm.raw_scores), (
+            f"iter should be less than {len(self.swarm.raw_scores)}"
+        )
         return self.get_hypervolume()[iteration]
 
     def get_log_hypervolume_regret(self) -> Scores:
@@ -114,6 +114,7 @@ class Metrics:
             top_n_iter.append(top_n_explored / n)
         return top_n_iter
 
+    @typecheck
     def get_pairwise_distance(self) -> list[Float["n n"]]:
         """Return the distance matrix between each sampled points for each iteration."""
         pairwise_distances = []

@@ -25,17 +25,18 @@ class PSOBenchmarkConfig:
 
     n_particles: int  # number of particles
     init_method: str  # position initialisation method
-    algo: str  # algorithm to update the swarm
-    pso_params: dict[str, Any]  # parameters of the PSO algorithm
-
     objective_function: str  # type of objective function
     obj_func_params: dict[str, Any]  # parameters of the objective function
 
     model_config: dict[str, Any]  # configuration for the surrogate model
+    algo: str  # algorithm to update the swarm
+    pso_params: dict[str, Any] | None = None  # parameters of the PSO algorithm
 
     exclude_columns: list[str] | None = (
         None  # columns to exclude from the dataset (optional)
     )
+
+    results_path: str = "results"  # directory where benchmark results are saved
 
     def __post_init__(self):
         """Post-initialisation checks and data preparation."""
@@ -47,13 +48,20 @@ class PSOBenchmarkConfig:
         if self.n_iter <= 0:
             raise ValueError("n_iter must be greater than 0")
 
-        if self.algo in ["alpha-pso", "pso"]:
+        algo_name = self.algo.lower()
+        if algo_name in {"alpha-pso", "canonical-pso"}:
+            if not self.pso_params:
+                raise ValueError(
+                    "pso_params must be provided when using alpha-pso or canonical-pso."
+                )
             # Check PSO-specific parameters
             required_pso_keys = {"c_1", "c_2", "c_a", "w"}
             if not required_pso_keys.issubset(self.pso_params.keys()):
                 raise ValueError(
                     f"pso_params must contain the following keys: {required_pso_keys}"
                 )
+        else:
+            self.pso_params = self.pso_params or {}
 
         if "noise" not in self.obj_func_params:
             raise ValueError("obj_func_params must contain the key 'noise'")
@@ -138,16 +146,15 @@ class PSOExperimentConfig:
     seed: int  # random seed
     n_particles: int  # number of particles
     init_method: str  # position initialisation method
-    algo: str  # algorithm to update the swarm
-    pso_params: dict[str, Any]  # parameters of the PSO algorithm
-
     iteration_number: int  # current iteration number (starting from 1)
 
     model_config: dict[str, Any]  # configuration for the surrogate model
 
     objective_columns: list[str]  # column names of the target variables
+    algo: str  # algorithm to update the swarm
+    pso_params: dict[str, Any] | None = None  # parameters of the PSO algorithm
 
-    # ouput path for the PSO suggestions
+    # output path for the PSO suggestions
     pso_suggestions_path: str = "data/experimental_campaigns/pso_plate_suggestions"
     pso_suggestions_format: str = (
         "PSO_plate_{}_suggestions.csv"  # format of the PSO suggestions
@@ -174,13 +181,20 @@ class PSOExperimentConfig:
         if self.iteration_number <= 0:
             raise ValueError("iteration_number must be greater than 0")
 
-        if self.algo in ["alpha-pso", "pso"]:
+        algo_name = self.algo.lower()
+        if algo_name in {"alpha-pso", "canonical-pso"}:
+            if not self.pso_params:
+                raise ValueError(
+                    "pso_params must be provided when using alpha-pso or canonical-pso."
+                )
             # Check PSO-specific parameters
             required_pso_keys = {"c_1", "c_2", "c_a", "w"}
             if not required_pso_keys.issubset(self.pso_params.keys()):
                 raise ValueError(
                     f"pso_params must contain the following keys: {required_pso_keys}"
                 )
+        else:
+            self.pso_params = self.pso_params or {}
 
         self.model_config = ModelConfig(**self.model_config)
 
@@ -201,7 +215,6 @@ class PSOExperimentConfig:
 
         df.drop(columns="rxn_id", inplace=True)
         self.X_features = df.values
-        self.features_names = df.columns.values
 
     @classmethod
     def from_toml(cls, path: str) -> PSOExperimentConfig:
@@ -209,6 +222,7 @@ class PSOExperimentConfig:
         with open(path) as f:
             config = toml.load(f)
             log.info(
-                f":white_check_mark: Configuration for experimental loaded from {path}:"
+                ":white_check_mark: Configuration for the experimental "
+                "campaign loaded from {path}:"
             )
         return cls(**config)

@@ -1,10 +1,15 @@
-"""Acquisition functions for the optimisation algorithm."""
+"""Swarm update policies guided by acquisition functions."""
 
-import inspect
-from collections.abc import Callable
-from typing import Any, NamedTuple
+from collections.abc import Sequence
+from typing import Protocol, runtime_checkable
 
 import torch
+from botorch.models.model_list_gp_regression import ModelListGP
+from botorch.sampling import SobolQMCNormalSampler
+from botorch.utils.transforms import standardize
+from sklearn.preprocessing import StandardScaler
+from torch import Tensor
+
 from alphaswarm.acqf.acqfunc import optimise_acqf_and_get_suggestion
 from alphaswarm.models.gp import get_models_pred
 from alphaswarm.swarms import Particle, Swarm
@@ -15,11 +20,24 @@ from alphaswarm.utils.utils import (
     sobol_sequence,
     update_known_indices,
 )
-from botorch.models.model_list_gp_regression import ModelListGP
-from botorch.sampling import SobolQMCNormalSampler
-from botorch.utils.transforms import standardize
-from sklearn.preprocessing import StandardScaler
-from torch import Tensor
+
+
+@runtime_checkable
+class BasePSOParams(Protocol):
+    """Minimal interface required by canonical PSO schedules."""
+
+    c_1: float
+    c_2: float
+    w: float
+
+
+@runtime_checkable
+class AlphaPSOParams(BasePSOParams, Protocol):
+    """Interface required by the Alpha-PSO schedule."""
+
+    c_a: float
+    n_particles_to_move: Sequence[int]
+
 
 tkwargs = {
     "dtype": torch.double,
@@ -27,20 +45,11 @@ tkwargs = {
 }
 
 
-def acqf_manager(func: Callable, **kwargs) -> Callable:
-    """Decorator to manage the acquisition functions."""
-    valid_kwargs = inspect.signature(func).parameters
-
-    filtered_kwargs = {k: v for k, v in kwargs.items() if k in valid_kwargs}
-
-    return func(**filtered_kwargs)
-
-
 def update_particle_position(
     particle: Particle,
-    new_position: Float["n_particles n_features"],
+    new_position: Float["n_features"],
     known_indices: set[int],
-    swarm_X_norm: Float["n m"],
+    swarm_X_norm: Float["space_size m"],
 ) -> None:
     """Update the position of a particle.
 
@@ -59,7 +68,7 @@ def update_particle_position(
 @typecheck
 def alpha_pso(
     swarm: Swarm,
-    pso_params: NamedTuple,
+    pso_params: AlphaPSOParams,
     gps: ModelListGP,
     X_train: Float["n m"],
     y_train: Float["n #obj"],
@@ -238,7 +247,6 @@ def sobol(swarm: Swarm) -> Swarm:
     known_indices = get_unique_indices(swarm.idx_explored)
 
     for i, particle in enumerate(swarm.particles):
-        new_positions
         update_particle_position(
             particle, new_positions[i], known_indices, swarm.X_norm
         )
@@ -249,7 +257,7 @@ def sobol(swarm: Swarm) -> Swarm:
 
 def canonical_pso(
     swarm: Swarm,
-    pso_params: dict[str, Any],
+    pso_params: BasePSOParams,
 ) -> Swarm:
     """Canonical (batch) Particle Swarm Optimisation algorithm.
 
@@ -283,3 +291,14 @@ def canonical_pso(
         update_particle_position(particle, new_position, known_indices, swarm.X_norm)
 
     return swarm
+
+
+__all__ = [
+    "alpha_pso",
+    "qNEHVI",
+    "exploitative_BO",
+    "sobol",
+    "canonical_pso",
+    "update_particle_position",
+    "tkwargs",
+]
