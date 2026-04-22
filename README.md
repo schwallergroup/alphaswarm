@@ -346,8 +346,7 @@ export TYPECHECK=1
 ## 💬 Questions and support
 
 - **Bug reports and feature requests:** please open an issue on the [GitHub issue tracker](https://github.com/schwallergroup/alphaswarm/issues).
-- **Questions about the method:** consult the [paper](https://doi.org/10.1016/j.chempr.2026.103035) or start a thread in [GitHub Discussions](https://github.com/schwallergroup/alphaswarm/discussions).
-- **Academic enquiries:** contact the corresponding author listed in the publication.
+- **Academic enquiries:** contact the corresponding authors listed in the publication.
 
 
 ## 📚 How to cite
